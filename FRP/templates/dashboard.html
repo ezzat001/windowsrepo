@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FRP - Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:      #0c0e14;
+    --surface: #12151e;
+    --surface2:#191d28;
+    --border:  #222638;
+    --accent:  #4f8ef7;
+    --green:   #10b981;
+    --amber:   #f59e0b;
+    --red:     #ef4444;
+    --purple:  #a78bfa;
+    --cyan:    #06b6d4;
+    --text:    #dde3f0;
+    --muted:   #5a6480;
+    --mono:    'Space Mono', monospace;
+    --sans:    'DM Sans', sans-serif;
+  }
+  *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:var(--sans); min-height:100vh; font-size:14px; }
+  ::-webkit-scrollbar { width:5px; height:5px; }
+  ::-webkit-scrollbar-track { background:var(--surface); }
+  ::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+
+  /* ── Header ── */
+  .header {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 28px; background:var(--surface);
+    border-bottom:1px solid var(--border); position:sticky; top:0; z-index:99; gap:16px;
+  }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .brand-dot {
+    width:8px; height:8px; border-radius:50%;
+    background:var(--accent); box-shadow:0 0 8px var(--accent);
+    animation:pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  .brand-name { font-family:var(--mono); font-size:12px; letter-spacing:.13em; text-transform:uppercase; color:var(--muted); }
+  .brand-name span { color:var(--accent); }
+
+  /* ── Upload zone (header right) ── */
+  .upload-area {
+    display:flex; align-items:center; gap:10px; margin-left:auto;
+  }
+  .csv-info {
+    font-family:var(--mono); font-size:10px; color:var(--muted);
+    text-align:right; line-height:1.5;
+  }
+  .csv-info strong { color:var(--text); }
+
+  .upload-btn {
+    display:inline-flex; align-items:center; gap:7px;
+    background:var(--surface2); border:1px solid var(--border);
+    color:var(--text); padding:8px 14px; border-radius:7px;
+    font-family:var(--mono); font-size:10px; letter-spacing:.1em;
+    text-transform:uppercase; cursor:pointer; white-space:nowrap;
+    transition:border-color .15s, color .15s, background .15s;
+    position:relative; overflow:hidden;
+  }
+  .upload-btn:hover { border-color:var(--accent); color:var(--accent); }
+  .upload-btn input[type=file] {
+    position:absolute; inset:0; opacity:0; cursor:pointer; width:100%;
+  }
+  .upload-btn svg { width:13px; height:13px; flex-shrink:0; }
+
+  /* progress bar under header */
+  .upload-progress {
+    height:2px; background:var(--border);
+    display:none;
+  }
+  .upload-progress-bar {
+    height:100%; width:0%; background:var(--accent);
+    transition:width .3s;
+  }
+
+  /* Toast */
+  .toast {
+    position:fixed; bottom:24px; right:24px; z-index:200;
+    background:var(--surface); border:1px solid var(--border);
+    border-radius:8px; padding:12px 18px;
+    font-family:var(--mono); font-size:11px; letter-spacing:.06em;
+    display:flex; align-items:center; gap:10px;
+    transform:translateY(80px); opacity:0;
+    transition:transform .3s, opacity .3s;
+    max-width:340px;
+  }
+  .toast.show { transform:translateY(0); opacity:1; }
+  .toast.success { border-color:var(--green); }
+  .toast.error   { border-color:var(--red); }
+  .toast-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+  .toast.success .toast-dot { background:var(--green); }
+  .toast.error   .toast-dot { background:var(--red); }
+
+  /* ── Filters ── */
+  .filters {
+    display:flex; gap:8px; padding:12px 28px;
+    background:var(--surface); border-bottom:1px solid var(--border);
+    flex-wrap:wrap; align-items:center;
+  }
+  .filter-label { font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin-right:2px; }
+  .filter-select {
+    background:var(--surface2); border:1px solid var(--border);
+    color:var(--text); padding:7px 28px 7px 11px; border-radius:6px;
+    font-family:var(--sans); font-size:12px; cursor:pointer; appearance:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%235a6480'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 9px center;
+    transition:border-color .15s; min-width:150px;
+  }
+  .filter-select:hover, .filter-select:focus { border-color:var(--accent); outline:none; }
+
+  /* ── Date range ── */
+  .date-range {
+    display:flex; align-items:center; gap:6px;
+    background:var(--surface2); border:1px solid var(--border);
+    border-radius:6px; padding:0 10px;
+    transition:border-color .15s;
+  }
+  .date-range:focus-within { border-color:var(--accent); }
+  .date-range-sep { color:var(--muted); font-size:11px; font-family:var(--mono); user-select:none; }
+  .date-input {
+    background:transparent; border:none; outline:none;
+    color:var(--text); font-family:var(--sans); font-size:12px;
+    padding:7px 0; cursor:pointer; width:112px;
+    color-scheme: dark;
+  }
+  .date-input::-webkit-calendar-picker-indicator { filter:invert(.4); cursor:pointer; }
+
+  .btn-reset {
+    margin-left:auto; background:transparent; border:1px solid var(--border);
+    color:var(--muted); padding:7px 14px; border-radius:6px;
+    font-family:var(--mono); font-size:10px; letter-spacing:.1em;
+    text-transform:uppercase; cursor:pointer; transition:border-color .15s,color .15s;
+  }
+  .btn-reset:hover { border-color:var(--accent); color:var(--accent); }
+
+  /* ── Main ── */
+  .main { padding:22px 28px; display:flex; flex-direction:column; gap:18px; }
+
+  /* ── KPIs ── */
+  .kpi-row { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; }
+  .kpi {
+    background:var(--surface); border:1px solid var(--border);
+    border-radius:10px; padding:18px 20px 14px;
+    position:relative; overflow:hidden; cursor:default;
+    transition:border-color .2s, transform .15s;
+  }
+  .kpi::after {
+    content:''; position:absolute; inset:0; border-radius:10px;
+    background:linear-gradient(135deg,var(--kpi-color,var(--accent)) 0%,transparent 60%);
+    opacity:0; transition:opacity .2s;
+  }
+  .kpi:hover { border-color:var(--kpi-color,var(--accent)); transform:translateY(-2px); }
+  .kpi:hover::after { opacity:.04; }
+  .kpi-label { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); font-family:var(--mono); margin-bottom:10px; position:relative; z-index:1; }
+  .kpi-value { font-family:var(--mono); font-size:30px; font-weight:700; color:var(--kpi-color,var(--text)); line-height:1; position:relative; z-index:1; }
+  .kpi-sub { font-size:10px; color:var(--muted); margin-top:6px; position:relative; z-index:1; }
+
+  /* ── Cards ── */
+  .chart-grid-top { display:grid; grid-template-columns:1fr; gap:16px; }
+  .chart-grid-bottom { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:20px; }
+  .card-title {
+    font-family:var(--mono); font-size:10px; letter-spacing:.12em;
+    text-transform:uppercase; color:var(--muted);
+    padding-bottom:13px; border-bottom:1px solid var(--border);
+    margin-bottom:18px; display:flex; align-items:center; justify-content:space-between;
+  }
+  .card-badge {
+    background:var(--surface2); border:1px solid var(--border);
+    border-radius:4px; padding:2px 8px; font-size:10px; color:var(--muted);
+  }
+  .chart-wrap { position:relative; height:270px; }
+  .chart-wrap.tall { height:295px; }
+
+  .loading {
+    display:flex; align-items:center; justify-content:center;
+    height:270px; color:var(--muted); font-family:var(--mono);
+    font-size:11px; letter-spacing:.08em; gap:8px;
+  }
+  .spinner {
+    width:13px; height:13px;
+    border:2px solid var(--border); border-top-color:var(--accent);
+    border-radius:50%; animation:spin .7s linear infinite;
+  }
+  @keyframes spin { to{transform:rotate(360deg)} }
+
+  /* ── Empty state ── */
+  .empty-state {
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:14px; padding:60px 20px; color:var(--muted); text-align:center;
+  }
+  .empty-state svg { opacity:.25; }
+  .empty-state p { font-family:var(--mono); font-size:11px; letter-spacing:.08em; }
+
+  @media(max-width:1100px) { .kpi-row{grid-template-columns:repeat(3,1fr)} }
+  @media(max-width:900px)  { .chart-grid-bottom{grid-template-columns:1fr}; .kpi-row{grid-template-columns:repeat(2,1fr)} }
+  @media(max-width:600px)  { .main{padding:14px}; .filters,.header{padding:10px 14px} }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header class="header">
+  <div class="brand">
+    <div class="brand-dot"></div>
+    <div class="brand-name">CAMPAIGN ANALYTICS // <span>Flat Rock Properties</span></div>
+  </div>
+
+  <div class="upload-area">
+    <div class="csv-info">
+      <div id="csvFilename">{% if csv_filename %}<strong>{{ csv_filename }}</strong>{% else %}<span>No file loaded</span>{% endif %}</div>
+      <div id="csvRows">{% if csv_rows %}{{ "{:,}".format(csv_rows) }} rows{% endif %}</div>
+    </div>
+
+    <label class="upload-btn" id="uploadBtn">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M8 11V3M5 6l3-3 3 3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M2 13h12" stroke-linecap="round"/>
+      </svg>
+      Upload CSV
+      <input type="file" accept=".csv" id="csvInput" onchange="uploadCSV(this)">
+    </label>
+  </div>
+</header>
+
+<!-- Upload progress bar -->
+<div class="upload-progress" id="uploadProgress">
+  <div class="upload-progress-bar" id="uploadProgressBar"></div>
+</div>
+
+<!-- Filters -->
+<div class="filters">
+  <span class="filter-label">Filter:</span>
+  <select class="filter-select" id="fCampaign">
+    <option value="">Campaign: All</option>
+    {% for c in campaigns %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+  </select>
+   
+  <select class="filter-select" id="fAgent">
+    <option value="">Agent: All</option>
+     {% for a in agents %}<option value="{{ a }}">{{ a }}</option>{% endfor %} 
+  </select>
+  
+  <select class="filter-select" id="fDisposition">
+    <option value="">Disposition: All</option>
+    {% for d in dispositions %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+  </select>
+
+  <div class="date-range">
+    <input type="date" class="date-input" id="fDateFrom" title="From date" onchange="fetchData()">
+    <span class="date-range-sep">→</span>
+    <input type="date" class="date-input" id="fDateTo" title="To date" onchange="fetchData()">
+  </div>
+
+  <button class="btn-reset" onclick="resetFilters()">↺ Reset</button>
+</div>
+
+<!-- Main -->
+<main class="main" id="mainContent">
+
+  {% if not csv_filename %}
+  <!-- Empty state -->
+  <div class="empty-state">
+    <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="var(--muted)" stroke-width="1.5">
+      <rect x="8" y="6" width="32" height="36" rx="3"/>
+      <path d="M16 18h16M16 24h16M16 30h10"/>
+      <path d="M34 36l6 6M38 36l-4 4" stroke-linecap="round"/>
+    </svg>
+    <p>No CSV loaded — click <strong>Upload CSV</strong> to get started</p>
+  </div>
+  {% else %}
+
+  <!-- KPIs -->
+  <div class="kpi-row">
+    <div class="kpi" style="--kpi-color:#4f8ef7">
+      <div class="kpi-label">Dials</div>
+      <div class="kpi-value" id="kDials">—</div>
+      <div class="kpi-sub">Total call attempts</div>
+    </div>
+    <div class="kpi" style="--kpi-color:#a78bfa">
+      <div class="kpi-label">Unique Owners Dialed</div>
+      <div class="kpi-value" id="kUnique">—</div>
+      <div class="kpi-sub">Distinct contacts</div>
+    </div>
+    <div class="kpi" style="--kpi-color:#06b6d4">
+      <div class="kpi-label">Conversations</div>
+      <div class="kpi-value" id="kConvos">—</div>
+      <div class="kpi-sub">Agent-answered calls</div>
+    </div>
+    <div class="kpi" style="--kpi-color:#f59e0b">
+      <div class="kpi-label">Unique Conversations</div>
+      <div class="kpi-value" id="kUniqueConvos">—</div>
+      <div class="kpi-sub">Distinct owners reached</div>
+    </div>
+    <div class="kpi" style="--kpi-color:#10b981">
+      <div class="kpi-label">Leads</div>
+      <div class="kpi-value" id="kLeads">—</div>
+      <div class="kpi-sub">Qualified prospects</div>
+    </div>
+  </div>
+
+  <!-- Dispositions -->
+  <div class="chart-grid-top">
+    <div class="card">
+      <div class="card-title">
+        Dispositions by Campaign
+        <span class="card-badge" id="dispBadge">—</span>
+      </div>
+      <div class="chart-wrap tall" id="wrapDisp">
+        <div class="loading"><div class="spinner"></div> Loading…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leads + Rates -->
+  <div class="chart-grid-bottom">
+    <div class="card">
+      <div class="card-title">
+        Leads by Campaign
+        <span class="card-badge" id="leadsBadge">—</span>
+      </div>
+      <div class="chart-wrap" id="wrapLeads">
+        <div class="loading"><div class="spinner"></div> Loading…</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">
+        Rates by Campaign
+        <span class="card-badge">% of dials</span>
+      </div>
+      <div class="chart-wrap" id="wrapRates">
+        <div class="loading"><div class="spinner"></div> Loading…</div>
+      </div>
+    </div>
+  </div>
+
+  {% endif %}
+</main>
+
+<!-- Toast -->
+<div class="toast" id="toast">
+  <div class="toast-dot"></div>
+  <span id="toastMsg"></span>
+</div>
+
+<script>
+const CHARTS = {};
+const DISP_COLORS = {
+  "Not Interested":  "#4f8ef7",
+  "No Answer":       "#f97316",
+  "Voicemail":       "#a78bfa",
+  "Wrong Number":    "#ef4444",
+  "Wrong Address":   "#f87171",
+  "Lead":            "#10b981",
+  "DNC This Number": "#06b6d4",
+  "Business":        "#f59e0b",
+  "Sold":            "#38bdf8",
+  "Listed":          "#fb7185",
+};
+
+Chart.defaults.color = "#5a6480";
+Chart.defaults.font.family = "'DM Sans'";
+const GRID = "#191d28", TICK = "#5a6480";
+
+// ── Upload ────────────────────────────────────────────────────────
+async function uploadCSV(input) {
+  const file = input.files[0];
+  if (!file) return;
+
+  const prog    = document.getElementById("uploadProgress");
+  const progBar = document.getElementById("uploadProgressBar");
+  const btn     = document.getElementById("uploadBtn");
+
+  prog.style.display = "block";
+  progBar.style.width = "30%";
+  btn.style.pointerEvents = "none";
+  btn.style.opacity = ".5";
+
+  const form = new FormData();
+  form.append("file", file);
+
+  try {
+    progBar.style.width = "70%";
+    const res  = await fetch("/api/upload", { method:"POST", body:form });
+    const data = await res.json();
+    progBar.style.width = "100%";
+
+    if (data.ok) {
+      // Update file info
+      document.getElementById("csvFilename").innerHTML = `<strong>${data.filename}</strong>`;
+      document.getElementById("csvRows").textContent    = `${data.rows.toLocaleString()} rows`;
+
+      // Repopulate filter dropdowns
+      repopulateSelect("fCampaign",    data.campaigns,    "Campaign");
+      repopulateSelect("fAgent",       data.agents,       "Agent");
+      repopulateSelect("fDisposition", data.dispositions, "Disposition");
+
+      // Render charts if the dashboard was in empty state, reload page once
+      if (!document.getElementById("kDials")) {
+        location.reload();
+        return;
+      }
+
+      showToast("success", `Loaded ${data.rows.toLocaleString()} rows from ${data.filename}`);
+      fetchData();
+    } else {
+      showToast("error", data.error || "Upload failed");
+    }
+  } catch (e) {
+    showToast("error", "Network error: " + e.message);
+  } finally {
+    setTimeout(() => { prog.style.display="none"; progBar.style.width="0%"; }, 600);
+    btn.style.pointerEvents = "";
+    btn.style.opacity = "";
+    input.value = "";
+  }
+}
+
+function repopulateSelect(id, values, label) {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  sel.innerHTML = `<option value="">${label}: All</option>` +
+    values.map(v => `<option value="${v}">${v}</option>`).join("");
+}
+
+// ── Toast ─────────────────────────────────────────────────────────
+let toastTimer;
+function showToast(type, msg) {
+  const t = document.getElementById("toast");
+  t.className = `toast ${type}`;
+  document.getElementById("toastMsg").textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 4000);
+}
+
+// ── Fetch & render ────────────────────────────────────────────────
+async function fetchData() {
+  if (!document.getElementById("kDials")) return; // empty state
+  const params = new URLSearchParams({
+    campaign:    document.getElementById("fCampaign").value,
+    agent:       document.getElementById("fAgent").value,
+    disposition: document.getElementById("fDisposition").value,
+    date_from:   document.getElementById("fDateFrom").value,
+    date_to:     document.getElementById("fDateTo").value,
+  });
+  const res  = await fetch("/api/data?" + params);
+  const data = await res.json();
+  renderKPIs(data.kpis);
+  renderDispositions(data);
+  renderLeads(data);
+  renderRates(data);
+}
+
+function renderKPIs(k) {
+  document.getElementById("kDials").textContent        = k.dials.toLocaleString();
+  document.getElementById("kUnique").textContent       = k.unique_owners.toLocaleString();
+  document.getElementById("kConvos").textContent       = k.conversations.toLocaleString();
+  document.getElementById("kUniqueConvos").textContent = k.unique_convos.toLocaleString();
+  document.getElementById("kLeads").textContent        = k.leads.toLocaleString();
+}
+
+function renderDispositions(data) {
+  const c = data.campaigns;
+  document.getElementById("dispBadge").textContent =
+    c.length === 1 ? c[0] : c.length + " campaigns";
+  const datasets = data.disp_types.map(d => ({
+    label: d, borderRadius: 3, borderWidth: 0,
+    backgroundColor: DISP_COLORS[d] || "#5a6480",
+    data: c.map(camp => data.disp_by_campaign[camp]?.[d] || 0),
+  }));
+  renderBar("chartDisp", "wrapDisp", c, datasets, {});
+}
+
+function renderLeads(data) {
+  const c = data.campaigns;
+  const counts = c.map(camp => data.leads_by_campaign[camp] || 0);
+  document.getElementById("leadsBadge").textContent =
+    counts.reduce((a,b)=>a+b,0) + " total";
+  renderBar("chartLeads", "wrapLeads", c, [{
+    label:"Leads", data:counts,
+    backgroundColor:"#10b981", borderRadius:5, borderWidth:0,
+  }], { plugins:{ legend:{ display:false } } });
+}
+
+function renderRates(data) {
+  const c = data.campaigns;
+  renderBar("chartRates", "wrapRates", c, [
+    { label:"Contact Rate",      backgroundColor:"#4f8ef7", borderRadius:3, borderWidth:0,
+      data: c.map(camp => data.rates_by_campaign[camp]?.contact_rate || 0) },
+    { label:"Wrong Number Rate", backgroundColor:"#ef4444", borderRadius:3, borderWidth:0,
+      data: c.map(camp => data.rates_by_campaign[camp]?.wrong_rate   || 0) },
+    { label:"Leads Rate",        backgroundColor:"#10b981", borderRadius:3, borderWidth:0,
+      data: c.map(camp => data.rates_by_campaign[camp]?.leads_rate   || 0) },
+  ], {
+    scales: { y: { ticks: { callback: v => v + "%", color:TICK }, grid:{ color:GRID } } },
+    plugins: { tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y}%` } } }
+  });
+}
+
+function renderBar(id, wrapId, labels, datasets, extra) {
+  const wrap = document.getElementById(wrapId);
+  if (!wrap) return;
+  let canvas = document.getElementById(id);
+  if (!canvas) {
+    wrap.innerHTML = "";
+    canvas = document.createElement("canvas");
+    canvas.id = id;
+    wrap.appendChild(canvas);
+  }
+  if (CHARTS[id]) CHARTS[id].destroy();
+
+  const base = {
+    responsive:true, maintainAspectRatio:false, animation:{ duration:350 },
+    plugins: {
+      legend: { labels:{ color:"#94a3b8", font:{ size:11 }, boxWidth:10, padding:12 } },
+      tooltip: { backgroundColor:"#12151e", borderColor:"#222638", borderWidth:1,
+                 titleColor:"#dde3f0", bodyColor:"#94a3b8", padding:10 },
+    },
+    scales: {
+      x: { ticks:{ color:TICK, font:{ size:11 } }, grid:{ color:GRID } },
+      y: { ticks:{ color:TICK, font:{ size:11 } }, grid:{ color:GRID } },
+    }
+  };
+
+  CHARTS[id] = new Chart(canvas.getContext("2d"), {
+    type:"bar", data:{ labels, datasets },
+    options: deepMerge(base, extra),
+  });
+}
+
+function deepMerge(t, s) {
+  const o = Object.assign({}, t);
+  for (const k of Object.keys(s||{})) {
+    o[k] = (s[k] && typeof s[k]==="object" && !Array.isArray(s[k]))
+      ? deepMerge(t[k]||{}, s[k]) : s[k];
+  }
+  return o;
+}
+
+// ── Filters ───────────────────────────────────────────────────────
+function resetFilters() {
+  ["fCampaign","fAgent","fDisposition","fDateFrom","fDateTo"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  fetchData();
+}
+
+["fCampaign","fAgent","fDisposition"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("change", fetchData);
+});
+
+// ── Init ──────────────────────────────────────────────────────────
+fetchData();
+</script>
+</body>
+</html>
